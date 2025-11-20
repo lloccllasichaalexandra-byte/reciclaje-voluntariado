@@ -2,107 +2,138 @@ import streamlit as st
 import pandas as pd
 from datetime import datetime
 import os
+import time
 
 # --- CONFIGURACIÓN DE LA PÁGINA ---
-st.set_page_config(page_title="Registro de Botellas", page_icon="🌱", layout="wide")
+st.set_page_config(page_title="Registro de Botellas", page_icon="🌱", layout="centered")
 
 archivo_csv = 'registro_reciclaje.csv'
 
-# --- FUNCIÓN PARA GUARDAR DATOS ---
+# --- FUNCIONES DE BASE DE DATOS ---
 def guardar_registro(email):
     fecha_hoy = datetime.now().strftime("%Y-%m-%d")
     hora_actual = datetime.now().strftime("%H:%M:%S")
     
-    # Si el archivo no existe, crearlo con cabeceras
     if not os.path.isfile(archivo_csv):
         df = pd.DataFrame(columns=["email", "fecha", "hora"])
         df.to_csv(archivo_csv, index=False)
     
-    # Cargar datos y añadir nuevo registro
     nuevo_dato = pd.DataFrame({"email": [email], "fecha": [fecha_hoy], "hora": [hora_actual]})
     nuevo_dato.to_csv(archivo_csv, mode='a', header=False, index=False)
 
-# --- FUNCIÓN PARA VERIFICAR LÍMITE DIARIO ---
 def verificar_limite(email):
     if not os.path.isfile(archivo_csv):
         return 0
-    
     try:
         df = pd.read_csv(archivo_csv)
         fecha_hoy = datetime.now().strftime("%Y-%m-%d")
-        # Filtrar por correo y por fecha de hoy
         conteo = df[(df['email'] == email) & (df['fecha'] == fecha_hoy)]
         return len(conteo)
     except pd.errors.EmptyDataError:
         return 0
 
+# --- FUNCIÓN PARA REINICIAR TODO ---
+def reiniciar_app():
+    st.session_state.exito = False  # Apagar modo celebración
+    st.session_state.email_input = ""  # Borrar correo
+    st.rerun() # Recargar página
+
 # ==========================================
-# ZONA DE ADMINISTRADOR (BARRA LATERAL)
+# INICIALIZAR ESTADOS DE MEMORIA
+# ==========================================
+if 'email_input' not in st.session_state:
+    st.session_state.email_input = ""
+if 'exito' not in st.session_state:
+    st.session_state.exito = False # Variable para saber si estamos celebrando
+
+# ==========================================
+# ZONA DE ADMINISTRADOR
 # ==========================================
 with st.sidebar:
-    st.header("🔒 Acceso Administrativo")
-    st.write("Ingrese clave para ver reportes:")
+    st.header("🔒 Admin")
     password = st.text_input("Contraseña:", type="password")
-    
-    # --- AQUÍ SE VALIDA LA CONTRASEÑA ---
     if password == "admin123":  
-        st.success("✅ Acceso Correcto")
-        
+        st.success("Acceso Correcto")
         if os.path.isfile(archivo_csv):
-            # Leer el archivo
             df = pd.read_csv(archivo_csv)
-            
-            st.markdown("### 🏆 Ranking de Voluntarios")
-            
-            # Agrupar datos: Contar cuántas veces aparece cada correo
+            st.markdown("### 🏆 Ranking")
             ranking = df['email'].value_counts().reset_index()
             ranking.columns = ['Correo', 'Total Botellas']
-            
-            # Mostrar tabla bonita
             st.dataframe(ranking, use_container_width=True)
-            
-            st.markdown("---")
-            st.markdown("### 📂 Historial Completo")
-            # Mostrar todos los registros detallados
+            st.markdown("### 📂 Historial")
             st.dataframe(df)
-            
-            # Botón para descargar el reporte en Excel (CSV)
             csv = df.to_csv(index=False).encode('utf-8')
-            st.download_button(
-                label="📥 Descargar Reporte CSV",
-                data=csv,
-                file_name='reporte_reciclaje.csv',
-                mime='text/csv',
-            )
-        else:
-            st.warning("Aún no hay datos registrados.")
-            
-    elif password:
-        st.error("Contraseña incorrecta")
+            st.download_button("Descargar CSV", csv, "reciclaje.csv", "text/csv")
 
 # ==========================================
-# ZONA DE USUARIO (CENTRO DE LA PANTALLA)
+# LÓGICA PRINCIPAL DE PANTALLAS
 # ==========================================
 
-st.title("🌱 Registro de Botellas") 
-st.markdown("¡Hola! Gracias por contribuir a un campus más verde.")
-
-email = st.text_input("Ingresa tu correo institucional:", placeholder="ejemplo@universidad.edu.pe")
-
-if email:
-    cantidad_hoy = verificar_limite(email)
+# --- PANTALLA 1: CELEBRACIÓN (SI YA REGISTRÓ) ---
+if st.session_state.exito:
+    st.balloons() # ¡GLOBOS! 🎈
     
-    if cantidad_hoy >= 2:
-        st.warning(f"⚠️ Has registrado {cantidad_hoy} botellas hoy.")
-        st.error("🚫 Límite diario alcanzado.")
-        st.markdown("### ¡Gracias por tu ayuda hoy! Vuelve mañana.")
+    st.markdown("""
+    <div style="text-align: center;">
+        <h1>🌟 ¡GRACIAS INFINITAS! 🌟</h1>
+        <h3>♻️ Tu acción de hoy hace la diferencia.</h3>
+        <p style="font-size: 18px;">
+            Has contribuido a reducir la huella de carbono de nuestro campus.<br>
+            El planeta te sonríe gracias a tu esfuerzo.
+        </p>
+        <h1>🌳💚🌍</h1>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    st.write("") # Espacio vacío
+    st.write("") 
+    
+    # BOTÓN GIGANTE PARA VOLVER
+    if st.button("🔄 VOLVER AL INICIO (Siguiente Alumno)", type="primary", use_container_width=True):
+        reiniciar_app()
+
+# --- PANTALLA 2: FORMULARIO NORMAL (SI NO HA REGISTRADO AÚN) ---
+else:
+    st.title("🌱 Registro de Botellas") 
+    st.markdown("¡Hola! Gracias por contribuir a un campus más verde.")
+
+    email = st.text_input("Ingresa tu correo institucional:", key="email_input", placeholder="ejemplo@universidad.edu.pe")
+
+    if email:
+        cantidad_hoy = verificar_limite(email)
         
-    else:
-        st.info(f"Llevas {cantidad_hoy} de 2 botellas permitidas hoy.")
-        uploaded_file = st.file_uploader("Sube la foto de tu botella aquí:", type=['png', 'jpg', 'jpeg'])
-        
-        if uploaded_file is not None:
-            if st.button("Registrar Reciclaje"):
-                guardar_registro(email)
-                st.balloons()
-                st.success("¡Registro exitoso! ✅")
+        col1, col2 = st.columns(2)
+        with col1:
+            st.metric(label="Tu progreso hoy", value=f"{cantidad_hoy} / 2 Botellas")
+
+        if cantidad_hoy >= 2:
+            st.warning("🎉 ¡Meta diaria cumplida!")
+            st.success("Has reciclado el máximo de 2 botellas por hoy.")
+            st.markdown("---")
+            # Botón para limpiar si ya cumplió la meta sin subir foto
+            if st.button("🔄 Volver al Inicio", use_container_width=True):
+                reiniciar_app()
+
+        else:
+            st.info("📸 Sube tu evidencia abajo:")
+            
+            tab1, tab2 = st.tabs(["📷 Usar Cámara", "📁 Subir Archivo"])
+            
+            imagen_final = None
+            
+            with tab1:
+                foto_camara = st.camera_input("Toma la foto")
+                if foto_camara:
+                    imagen_final = foto_camara
+                    
+            with tab2:
+                foto_archivo = st.file_uploader("Sube una imagen", type=['png', 'jpg', 'jpeg'])
+                if foto_archivo:
+                    imagen_final = foto_archivo
+
+            if imagen_final is not None:
+                if st.button("✅ Registrar Botella", type="primary", use_container_width=True):
+                    guardar_registro(email)
+                    # ACTIVAMOS LA PANTALLA DE ÉXITO
+                    st.session_state.exito = True 
+                    st.rerun()
