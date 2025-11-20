@@ -32,19 +32,26 @@ def verificar_limite(email):
     except pd.errors.EmptyDataError:
         return 0
 
-# --- FUNCIÓN PARA REINICIAR TODO ---
+# --- FUNCIÓN PARA BORRAR BASE DE DATOS (PELIGRO) ---
+def borrar_todo():
+    if os.path.isfile(archivo_csv):
+        # No borramos el archivo, sino que lo sobrescribimos vacío (solo cabeceras)
+        df = pd.DataFrame(columns=["email", "fecha", "hora"])
+        df.to_csv(archivo_csv, index=False)
+
+# --- FUNCIÓN PARA REINICIAR APP ---
 def reiniciar_app():
-    st.session_state.exito = False  # Apagar modo celebración
-    st.session_state.email_input = ""  # Borrar correo
-    st.rerun() # Recargar página
+    st.session_state.exito = False  
+    st.session_state.email_input = ""  
+    st.rerun() 
 
 # ==========================================
-# INICIALIZAR ESTADOS DE MEMORIA
+# INICIALIZAR ESTADOS
 # ==========================================
 if 'email_input' not in st.session_state:
     st.session_state.email_input = ""
 if 'exito' not in st.session_state:
-    st.session_state.exito = False # Variable para saber si estamos celebrando
+    st.session_state.exito = False
 
 # ==========================================
 # ZONA DE ADMINISTRADOR
@@ -52,27 +59,56 @@ if 'exito' not in st.session_state:
 with st.sidebar:
     st.header("🔒 Admin")
     password = st.text_input("Contraseña:", type="password")
+    
     if password == "admin123":  
         st.success("Acceso Correcto")
+        
+        # --- MOSTRAR DATOS ---
         if os.path.isfile(archivo_csv):
-            df = pd.read_csv(archivo_csv)
-            st.markdown("### 🏆 Ranking")
-            ranking = df['email'].value_counts().reset_index()
-            ranking.columns = ['Correo', 'Total Botellas']
-            st.dataframe(ranking, use_container_width=True)
-            st.markdown("### 📂 Historial")
-            st.dataframe(df)
-            csv = df.to_csv(index=False).encode('utf-8')
-            st.download_button("Descargar CSV", csv, "reciclaje.csv", "text/csv")
+            try:
+                df = pd.read_csv(archivo_csv)
+                if not df.empty:
+                    st.markdown("### 🏆 Ranking")
+                    ranking = df['email'].value_counts().reset_index()
+                    ranking.columns = ['Correo', 'Total Botellas']
+                    st.dataframe(ranking, use_container_width=True)
+                    
+                    st.markdown("### 📂 Historial")
+                    st.dataframe(df)
+                    
+                    csv = df.to_csv(index=False).encode('utf-8')
+                    st.download_button("Descargar CSV", csv, "reciclaje.csv", "text/csv")
+                else:
+                    st.info("La base de datos está vacía.")
+            except pd.errors.EmptyDataError:
+                st.info("La base de datos está vacía.")
+        else:
+            st.warning("No existe archivo de datos aún.")
+
+        # --- ZONA DE PELIGRO (AL FINAL Y PROTEGIDA) ---
+        st.markdown("---") # Separador visual
+        st.write("⚠️ **Zona de Peligro**")
+        
+        # Paso 1: Expander (Menú oculto)
+        with st.expander("🗑️ Borrar TODA la base de datos"):
+            st.warning("¡Cuidado! Esta acción eliminará todos los registros y el ranking. No se puede deshacer.")
+            
+            # Paso 2: Checkbox de seguridad
+            confirmacion = st.checkbox("Estoy seguro de eliminar todo")
+            
+            # Paso 3: Botón Rojo
+            if confirmacion:
+                if st.button("🔥 ELIMINAR DEFINITIVAMENTE", type="primary"):
+                    borrar_todo()
+                    st.success("Base de datos reiniciada correctamente.")
+                    time.sleep(1)
+                    st.rerun()
 
 # ==========================================
-# LÓGICA PRINCIPAL DE PANTALLAS
+# LÓGICA PRINCIPAL (USUARIO)
 # ==========================================
-
-# --- PANTALLA 1: CELEBRACIÓN (SI YA REGISTRÓ) ---
 if st.session_state.exito:
-    st.balloons() # ¡GLOBOS! 🎈
-    
+    st.balloons() 
     st.markdown("""
     <div style="text-align: center;">
         <h1>🌟 ¡GRACIAS INFINITAS! 🌟</h1>
@@ -85,14 +121,11 @@ if st.session_state.exito:
     </div>
     """, unsafe_allow_html=True)
     
-    st.write("") # Espacio vacío
     st.write("") 
-    
-    # BOTÓN GIGANTE PARA VOLVER
+    st.write("") 
     if st.button("🔄 VOLVER AL INICIO (Siguiente Alumno)", type="primary", use_container_width=True):
         reiniciar_app()
 
-# --- PANTALLA 2: FORMULARIO NORMAL (SI NO HA REGISTRADO AÚN) ---
 else:
     st.title("🌱 Registro de Botellas") 
     st.markdown("¡Hola! Gracias por contribuir a un campus más verde.")
@@ -101,7 +134,6 @@ else:
 
     if email:
         cantidad_hoy = verificar_limite(email)
-        
         col1, col2 = st.columns(2)
         with col1:
             st.metric(label="Tu progreso hoy", value=f"{cantidad_hoy} / 2 Botellas")
@@ -110,22 +142,18 @@ else:
             st.warning("🎉 ¡Meta diaria cumplida!")
             st.success("Has reciclado el máximo de 2 botellas por hoy.")
             st.markdown("---")
-            # Botón para limpiar si ya cumplió la meta sin subir foto
             if st.button("🔄 Volver al Inicio", use_container_width=True):
                 reiniciar_app()
 
         else:
             st.info("📸 Sube tu evidencia abajo:")
-            
             tab1, tab2 = st.tabs(["📷 Usar Cámara", "📁 Subir Archivo"])
-            
             imagen_final = None
             
             with tab1:
                 foto_camara = st.camera_input("Toma la foto")
                 if foto_camara:
-                    imagen_final = foto_camara
-                    
+                    imagen_final = foto_camara     
             with tab2:
                 foto_archivo = st.file_uploader("Sube una imagen", type=['png', 'jpg', 'jpeg'])
                 if foto_archivo:
@@ -134,6 +162,5 @@ else:
             if imagen_final is not None:
                 if st.button("✅ Registrar Botella", type="primary", use_container_width=True):
                     guardar_registro(email)
-                    # ACTIVAMOS LA PANTALLA DE ÉXITO
                     st.session_state.exito = True 
                     st.rerun()
